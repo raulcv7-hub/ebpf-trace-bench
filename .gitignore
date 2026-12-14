@@ -1,0 +1,24 @@
+# Build outputs
+build/
+*.o
+*.out
+
+# Trace dumps and temporary files
+*.dat
+*.log
+*.tmp
+trace.dat*
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Editor & OS clutter
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
