@@ -11,8 +11,11 @@ TEST_DIR := bench/tests
 
 C_FILES := $(wildcard $(SRC_DIR)/*.c $(SRC_DIR)/*.h $(TEST_DIR)/*.c)
 STATS_OBJ := $(BUILD_DIR)/stats.o
+CONFIG_OBJ := $(BUILD_DIR)/config.o
 TEST_STATS_BIN := $(BUILD_DIR)/test_stats
+TEST_CONFIG_BIN := $(BUILD_DIR)/test_config
 SAN_TEST_STATS_BIN := $(BUILD_DIR)/test_stats_san
+SAN_TEST_CONFIG_BIN := $(BUILD_DIR)/test_config_san
 
 .PHONY: help build fmt fmt-check lint test-unit test-sanitizers check prep clean _check-c-tools
 
@@ -28,9 +31,17 @@ $(STATS_OBJ): $(SRC_DIR)/stats.c $(SRC_DIR)/stats.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -c $(SRC_DIR)/stats.c -o $(STATS_OBJ)
 
+$(CONFIG_OBJ): $(SRC_DIR)/config.c $(SRC_DIR)/config.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -c $(SRC_DIR)/config.c -o $(CONFIG_OBJ)
+
 $(TEST_STATS_BIN): $(TEST_DIR)/test_stats.c $(STATS_OBJ)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(TEST_DIR)/test_stats.c $(STATS_OBJ) -o $(TEST_STATS_BIN)
+
+$(TEST_CONFIG_BIN): $(TEST_DIR)/test_config.c $(CONFIG_OBJ)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(TEST_DIR)/test_config.c $(CONFIG_OBJ) -o $(TEST_CONFIG_BIN)
 
 fmt: _check-c-tools ## Format C source and header files in place
 	clang-format -i $(C_FILES)
@@ -39,17 +50,20 @@ fmt-check: _check-c-tools ## Verify C formatting without modifying files
 	clang-format --dry-run --Werror $(C_FILES)
 
 lint: fmt-check _check-c-tools ## Run strict compiler static checks on C files
-	$(CC) $(CFLAGS) -fsyntax-only $(SRC_DIR)/stats.c $(TEST_DIR)/test_stats.c
+	$(CC) $(CFLAGS) -fsyntax-only $(SRC_DIR)/stats.c $(SRC_DIR)/config.c $(TEST_DIR)/test_stats.c $(TEST_DIR)/test_config.c
 
-build: _check-c-tools $(STATS_OBJ) ## Compile C object files and binaries
+build: _check-c-tools $(STATS_OBJ) $(CONFIG_OBJ) ## Compile C object files and binaries
 
-test-unit: _check-c-tools $(TEST_STATS_BIN) ## Run unprivileged unit tests (Tier 1)
+test-unit: _check-c-tools $(TEST_STATS_BIN) $(TEST_CONFIG_BIN) ## Run unprivileged unit tests (Tier 1)
 	./$(TEST_STATS_BIN)
+	./$(TEST_CONFIG_BIN)
 
 test-sanitizers: _check-c-tools ## Run C tests under ASan and UBSan (Tier 2)
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(SAN_CFLAGS) $(TEST_DIR)/test_stats.c $(SRC_DIR)/stats.c -o $(SAN_TEST_STATS_BIN)
 	./$(SAN_TEST_STATS_BIN)
+	$(CC) $(SAN_CFLAGS) $(TEST_DIR)/test_config.c $(SRC_DIR)/config.c -o $(SAN_TEST_CONFIG_BIN)
+	./$(SAN_TEST_CONFIG_BIN)
 
 check: fmt-check lint build test-unit ## Run all Tier 1 checks
 
