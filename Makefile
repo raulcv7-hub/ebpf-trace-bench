@@ -3,51 +3,53 @@ SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
 CC := gcc
-CFLAGS := -std=c11 -O2 -Wall -Wextra -Werror -Wpedantic -Wconversion -D_GNU_SOURCE -fstack-protector-strong
+CFLAGS := -std=c11 -O2 -Wall -Wextra -Werror -Wpedantic -Wconversion -D_GNU_SOURCE -fstack-protector-strong -Ibench/src
+SAN_CFLAGS := -std=c11 -O1 -g -fno-omit-frame-pointer -Wall -Wextra -Werror -Wpedantic -Wconversion -D_GNU_SOURCE -fsanitize=address,undefined -Ibench/src
 BUILD_DIR := build
 SRC_DIR := bench/src
 TEST_DIR := bench/tests
 
 C_FILES := $(wildcard $(SRC_DIR)/*.c $(SRC_DIR)/*.h $(TEST_DIR)/*.c)
+STATS_OBJ := $(BUILD_DIR)/stats.o
+TEST_STATS_BIN := $(BUILD_DIR)/test_stats
+SAN_TEST_STATS_BIN := $(BUILD_DIR)/test_stats_san
 
-.PHONY: help build fmt fmt-check lint test-unit check prep clean _check-c-tools
+.PHONY: help build fmt fmt-check lint test-unit test-sanitizers check prep clean _check-c-tools
 
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*## "; printf "Usage: make <target>\n\nTargets:\n"} \
-		/^[a-zA-Z0-9_-]+:.*## / {printf "  %-12s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+		/^[a-zA-Z0-9_-]+:.*## / {printf "  %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 _check-c-tools:
 	@command -v $(CC) >/dev/null 2>&1 || { echo "ERROR: $(CC) not found" >&2; exit 1; }
 	@command -v clang-format >/dev/null 2>&1 || { echo "ERROR: clang-format not found" >&2; exit 1; }
 
-$(BUILD_DIR):
-	@mkdir -p $(BUILD_DIR)
+$(STATS_OBJ): $(SRC_DIR)/stats.c $(SRC_DIR)/stats.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -c $(SRC_DIR)/stats.c -o $(STATS_OBJ)
+
+$(TEST_STATS_BIN): $(TEST_DIR)/test_stats.c $(STATS_OBJ)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(TEST_DIR)/test_stats.c $(STATS_OBJ) -o $(TEST_STATS_BIN)
 
 fmt: _check-c-tools ## Format C source and header files in place
-	@if [ -n "$(C_FILES)" ]; then \
-		clang-format -i $(C_FILES); \
-		echo "Formatted: $(C_FILES)"; \
-	else \
-		echo "fmt: no C files to format yet"; \
-	fi
+	clang-format -i $(C_FILES)
 
 fmt-check: _check-c-tools ## Verify C formatting without modifying files
-	@if [ -n "$(C_FILES)" ]; then \
-		clang-format --dry-run --Werror $(C_FILES); \
-	else \
-		echo "fmt-check: no C files to check yet"; \
-	fi
+	clang-format --dry-run --Werror $(C_FILES)
 
-lint: fmt-check ## Run static checks for C codebase
-	@if [ -z "$(C_FILES)" ]; then \
-		echo "lint: no C files to lint yet"; \
-	fi
+lint: fmt-check _check-c-tools ## Run strict compiler static checks on C files
+	$(CC) $(CFLAGS) -fsyntax-only $(SRC_DIR)/stats.c $(TEST_DIR)/test_stats.c
 
-build: _check-c-tools | $(BUILD_DIR) ## Compile C binaries (grows under demand)
-	@echo "build: no C sources to compile yet"
+build: _check-c-tools $(STATS_OBJ) ## Compile C object files and binaries
 
-test-unit: ## Run unprivileged unit tests (Tier 1)
-	@echo "test-unit: no unit tests defined yet"
+test-unit: _check-c-tools $(TEST_STATS_BIN) ## Run unprivileged unit tests (Tier 1)
+	./$(TEST_STATS_BIN)
+
+test-sanitizers: _check-c-tools ## Run C tests under ASan and UBSan (Tier 2)
+	@mkdir -p $(BUILD_DIR)
+	$(CC) $(SAN_CFLAGS) $(TEST_DIR)/test_stats.c $(SRC_DIR)/stats.c -o $(SAN_TEST_STATS_BIN)
+	./$(SAN_TEST_STATS_BIN)
 
 check: fmt-check lint build test-unit ## Run all Tier 1 checks
 
