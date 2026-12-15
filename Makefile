@@ -10,8 +10,10 @@ LDFLAGS := -lpthread
 BUILD_DIR := build
 SRC_DIR := bench/src
 TEST_DIR := bench/tests
+SCRIPT_DIR := bench/scripts
 
 C_FILES := $(wildcard $(SRC_DIR)/*.c $(SRC_DIR)/*.h $(TEST_DIR)/*.c)
+SH_FILES := $(wildcard $(SCRIPT_DIR)/*.sh)
 STATS_OBJ := $(BUILD_DIR)/stats.o
 CONFIG_OBJ := $(BUILD_DIR)/config.o
 RUNNER_OBJ := $(BUILD_DIR)/runner.o
@@ -22,7 +24,8 @@ SAN_TEST_STATS_BIN := $(BUILD_DIR)/test_stats_san
 SAN_TEST_CONFIG_BIN := $(BUILD_DIR)/test_config_san
 SAN_WORKLOAD_BIN := $(BUILD_DIR)/workload_san
 
-.PHONY: help build fmt fmt-check lint test-unit test-sanitizers check prep clean _check-c-tools
+.PHONY: help build fmt fmt-check lint test-unit test-sanitizers check prep bench clean \
+	_check-c-tools _check-sh-tools _check-bench-tools
 
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*## "; printf "Usage: make <target>\n\nTargets:\n"} \
@@ -31,6 +34,14 @@ help: ## Show available targets
 _check-c-tools:
 	@command -v $(CC) >/dev/null 2>&1 || { echo "ERROR: $(CC) not found" >&2; exit 1; }
 	@command -v clang-format >/dev/null 2>&1 || { echo "ERROR: clang-format not found" >&2; exit 1; }
+
+_check-sh-tools:
+	@command -v shellcheck >/dev/null 2>&1 || { echo "ERROR: shellcheck not found" >&2; exit 1; }
+
+_check-bench-tools:
+	@for tool in bpftrace trace-cmd strace /usr/bin/time; do \
+		command -v "$$tool" >/dev/null 2>&1 || { echo "ERROR: $$tool not found" >&2; exit 1; }; \
+	done
 
 $(STATS_OBJ): $(SRC_DIR)/stats.c $(SRC_DIR)/stats.h
 	@mkdir -p $(@D)
@@ -62,8 +73,9 @@ fmt: _check-c-tools ## Format C source and header files in place
 fmt-check: _check-c-tools ## Verify C formatting without modifying files
 	clang-format --dry-run --Werror $(C_FILES)
 
-lint: fmt-check _check-c-tools ## Run strict compiler static checks on C files
+lint: fmt-check _check-c-tools _check-sh-tools ## Run static checks on C and shell scripts
 	$(CC) $(CFLAGS) -fsyntax-only $(SRC_DIR)/stats.c $(SRC_DIR)/config.c $(SRC_DIR)/runner.c $(SRC_DIR)/workload.c $(TEST_DIR)/test_stats.c $(TEST_DIR)/test_config.c
+	shellcheck $(SH_FILES)
 
 build: _check-c-tools $(WORKLOAD_BIN) ## Compile workload binary and object files
 
@@ -79,6 +91,9 @@ test-sanitizers: _check-c-tools ## Run C tests and short workload under ASan and
 	./$(SAN_TEST_CONFIG_BIN)
 	$(CC) $(SAN_CFLAGS) $(SRC_DIR)/workload.c $(SRC_DIR)/stats.c $(SRC_DIR)/config.c $(SRC_DIR)/runner.c -o $(SAN_WORKLOAD_BIN) $(LDFLAGS)
 	./$(SAN_WORKLOAD_BIN) --mode mixed --syscalls 10000 --samples 50 --warmup 10 --period-us 200 --format json --verbose
+
+bench: build _check-bench-tools ## Run full kernel tracing benchmark suite (requires sudo, Tier 3)
+	sudo LC_ALL=C bash $(SCRIPT_DIR)/run_bench.sh
 
 check: fmt-check lint build test-unit ## Run all Tier 1 checks
 
