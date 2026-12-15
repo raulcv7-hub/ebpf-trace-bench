@@ -5,6 +5,8 @@ SHELL := /bin/bash
 CC := gcc
 CFLAGS := -std=c11 -O2 -Wall -Wextra -Werror -Wpedantic -Wconversion -D_GNU_SOURCE -fstack-protector-strong -Ibench/src
 SAN_CFLAGS := -std=c11 -O1 -g -fno-omit-frame-pointer -Wall -Wextra -Werror -Wpedantic -Wconversion -D_GNU_SOURCE -fsanitize=address,undefined -Ibench/src
+LDFLAGS := -lpthread
+
 BUILD_DIR := build
 SRC_DIR := bench/src
 TEST_DIR := bench/tests
@@ -12,10 +14,13 @@ TEST_DIR := bench/tests
 C_FILES := $(wildcard $(SRC_DIR)/*.c $(SRC_DIR)/*.h $(TEST_DIR)/*.c)
 STATS_OBJ := $(BUILD_DIR)/stats.o
 CONFIG_OBJ := $(BUILD_DIR)/config.o
+RUNNER_OBJ := $(BUILD_DIR)/runner.o
+WORKLOAD_BIN := $(BUILD_DIR)/workload
 TEST_STATS_BIN := $(BUILD_DIR)/test_stats
 TEST_CONFIG_BIN := $(BUILD_DIR)/test_config
 SAN_TEST_STATS_BIN := $(BUILD_DIR)/test_stats_san
 SAN_TEST_CONFIG_BIN := $(BUILD_DIR)/test_config_san
+SAN_WORKLOAD_BIN := $(BUILD_DIR)/workload_san
 
 .PHONY: help build fmt fmt-check lint test-unit test-sanitizers check prep clean _check-c-tools
 
@@ -35,6 +40,14 @@ $(CONFIG_OBJ): $(SRC_DIR)/config.c $(SRC_DIR)/config.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -c $(SRC_DIR)/config.c -o $(CONFIG_OBJ)
 
+$(RUNNER_OBJ): $(SRC_DIR)/runner.c $(SRC_DIR)/runner.h $(SRC_DIR)/config.h $(SRC_DIR)/stats.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -c $(SRC_DIR)/runner.c -o $(RUNNER_OBJ)
+
+$(WORKLOAD_BIN): $(SRC_DIR)/workload.c $(STATS_OBJ) $(CONFIG_OBJ) $(RUNNER_OBJ)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SRC_DIR)/workload.c $(STATS_OBJ) $(CONFIG_OBJ) $(RUNNER_OBJ) -o $(WORKLOAD_BIN) $(LDFLAGS)
+
 $(TEST_STATS_BIN): $(TEST_DIR)/test_stats.c $(STATS_OBJ)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(TEST_DIR)/test_stats.c $(STATS_OBJ) -o $(TEST_STATS_BIN)
@@ -50,20 +63,22 @@ fmt-check: _check-c-tools ## Verify C formatting without modifying files
 	clang-format --dry-run --Werror $(C_FILES)
 
 lint: fmt-check _check-c-tools ## Run strict compiler static checks on C files
-	$(CC) $(CFLAGS) -fsyntax-only $(SRC_DIR)/stats.c $(SRC_DIR)/config.c $(TEST_DIR)/test_stats.c $(TEST_DIR)/test_config.c
+	$(CC) $(CFLAGS) -fsyntax-only $(SRC_DIR)/stats.c $(SRC_DIR)/config.c $(SRC_DIR)/runner.c $(SRC_DIR)/workload.c $(TEST_DIR)/test_stats.c $(TEST_DIR)/test_config.c
 
-build: _check-c-tools $(STATS_OBJ) $(CONFIG_OBJ) ## Compile C object files and binaries
+build: _check-c-tools $(WORKLOAD_BIN) ## Compile workload binary and object files
 
 test-unit: _check-c-tools $(TEST_STATS_BIN) $(TEST_CONFIG_BIN) ## Run unprivileged unit tests (Tier 1)
 	./$(TEST_STATS_BIN)
 	./$(TEST_CONFIG_BIN)
 
-test-sanitizers: _check-c-tools ## Run C tests under ASan and UBSan (Tier 2)
+test-sanitizers: _check-c-tools ## Run C tests and short workload under ASan and UBSan (Tier 2)
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(SAN_CFLAGS) $(TEST_DIR)/test_stats.c $(SRC_DIR)/stats.c -o $(SAN_TEST_STATS_BIN)
 	./$(SAN_TEST_STATS_BIN)
 	$(CC) $(SAN_CFLAGS) $(TEST_DIR)/test_config.c $(SRC_DIR)/config.c -o $(SAN_TEST_CONFIG_BIN)
 	./$(SAN_TEST_CONFIG_BIN)
+	$(CC) $(SAN_CFLAGS) $(SRC_DIR)/workload.c $(SRC_DIR)/stats.c $(SRC_DIR)/config.c $(SRC_DIR)/runner.c -o $(SAN_WORKLOAD_BIN) $(LDFLAGS)
+	./$(SAN_WORKLOAD_BIN) --mode mixed --syscalls 10000 --samples 50 --warmup 10 --period-us 200 --format json --verbose
 
 check: fmt-check lint build test-unit ## Run all Tier 1 checks
 
