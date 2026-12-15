@@ -1,0 +1,37 @@
+/*
+ * Measure scheduler dispatch latency (sched_wakeup -> sched_switch) in microseconds.
+ * Args:
+ *   $1: Target thread PID/TID (0 = system-wide)
+ */
+
+BEGIN {
+    if ($1 > 0) {
+        printf("Tracing scheduler wakeup latency for PID/TID %lld. Ctrl-C to stop.\n", $1);
+    } else {
+        printf("Tracing scheduler wakeup latency system-wide. Ctrl-C to stop.\n");
+    }
+}
+
+tracepoint:sched:sched_wakeup
+/$1 == 0 || args->pid == $1/
+{
+    @qtime[args->pid] = nsecs;
+}
+
+tracepoint:sched:sched_switch
+/$1 == 0 || args->next_pid == $1/
+{
+    $ts = @qtime[args->next_pid];
+    if ($ts > 0) {
+        if (nsecs >= $ts) {
+            $lat_us = (nsecs - $ts) / 1000;
+            @wakeup_lat_us[args->next_comm] = hist($lat_us);
+            @wakeup_count[args->next_comm] = count();
+        }
+        delete(@qtime[args->next_pid]);
+    }
+}
+
+END {
+    clear(@qtime);
+}

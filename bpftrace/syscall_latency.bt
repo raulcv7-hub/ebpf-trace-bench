@@ -1,0 +1,43 @@
+/*
+ * Measure per-syscall duration (raw_syscalls:sys_enter -> sys_exit).
+ * Args:
+ *   $1: Target PID (0 = system-wide)
+ *   $2: Output mode (0 = in-kernel histogram/counts, 1 = per-event printf stream)
+ */
+
+BEGIN {
+    if ($1 > 0) {
+        printf("Tracing syscalls for PID %lld (stream=%lld). Ctrl-C to stop.\n", $1, $2);
+    } else {
+        printf("Tracing syscalls system-wide (stream=%lld). Ctrl-C to stop.\n", $2);
+    }
+}
+
+tracepoint:raw_syscalls:sys_enter
+/$1 == 0 || pid == $1/
+{
+    /* Key by tid so multi-threaded workloads do not overwrite sibling timestamps. */
+    @start[tid] = nsecs;
+}
+
+tracepoint:raw_syscalls:sys_exit
+/$1 == 0 || pid == $1/
+{
+    $ts = @start[tid];
+    if ($ts > 0) {
+        if (nsecs >= $ts) {
+            $delta_ns = nsecs - $ts;
+            if ($2 == 1) {
+                printf("%lld %llu %lld\n", args->id, $delta_ns, args->ret);
+            } else {
+                @syscall_ns[args->id] = hist($delta_ns);
+                @syscall_count[args->id] = count();
+            }
+        }
+        delete(@start[tid]);
+    }
+}
+
+END {
+    clear(@start);
+}

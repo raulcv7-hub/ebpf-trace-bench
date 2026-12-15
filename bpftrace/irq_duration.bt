@@ -1,0 +1,33 @@
+/*
+ * Measure hardware IRQ handler duration (irq_handler_entry -> irq_handler_exit) in ns.
+ */
+
+BEGIN {
+    printf("Tracing hardware IRQ handler durations. Ctrl-C to stop.\n");
+}
+
+tracepoint:irq:irq_handler_entry
+{
+    /* Widen 32-bit int args->irq to 64-bit so hist() tuple keys stay 8-byte aligned on stack. */
+    $irq = (int64)args->irq;
+    @start[cpu, $irq] = nsecs;
+    /* Keep string name lookup out of the histogram key to shrink per-event map keys. */
+    @irq_name[$irq] = str(args->name);
+}
+
+tracepoint:irq:irq_handler_exit
+{
+    $irq = (int64)args->irq;
+    $ts = @start[cpu, $irq];
+    if ($ts > 0) {
+        if (nsecs >= $ts) {
+            @irq_ns[$irq] = hist(nsecs - $ts);
+        }
+        @irq_count[$irq] = count();
+        delete(@start[cpu, $irq]);
+    }
+}
+
+END {
+    clear(@start);
+}
