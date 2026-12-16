@@ -7,7 +7,12 @@ build/
 *.dat
 *.log
 *.tmp
+*.tmp.*
 trace.dat*
+
+# Local private notes (non-public)
+.local/
+docs/.meetings/
 
 # Python artifacts
 __pycache__/
