@@ -1,0 +1,23 @@
+{
+  "timestamp_utc": "2026-12-17T14:29:34Z",
+  "kernel_release": "7.0.0-44-generic",
+  "arch": "x86_64",
+  "cpu_model": "Intel(R) Core(TM) i5-6400 CPU @ 2.70GHz",
+  "cpu_count": 4,
+  "cpufreq_governor": "performance",
+  "btf_available": true,
+  "lockdown_mode": "none [integrity] confidentiality",
+  "repeats": 5,
+  "syscalls": 200000,
+  "samples": 2000,
+  "period_us": 1000,
+  "deadline_us": 100,
+  "rt_prio": 50,
+  "versions": {
+    "gcc": "gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0",
+    "bpftrace": "bpftrace v0.20.2",
+    "trace_cmd": "trace-cmd version 3.2.0 (not-a-git-repo)",
+    "strace": "strace -- version 6.8",
+    "python3": "Python 3.12.3"
+  }
+}

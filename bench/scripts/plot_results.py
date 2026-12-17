@@ -172,7 +172,7 @@ def plot_overview_latency(
         ax_bar.set_yticklabels(labels)
         ax_bar.invert_yaxis()
         ax_bar.set_xscale("log")
-        ax_bar.set_xlim(right=max(meds) * 3.0)
+        ax_bar.set_xlim(left=min(meds) * 0.5, right=max(meds) * 3.0)
         for bar, val in zip(bars, meds):
             txt = f"{val / 1000.0:.2f} s" if val >= 1000.0 else f"{val:.1f} ms"
             ax_bar.text(val * 1.12, bar.get_y() + bar.get_height() / 2.0, txt, va="center",
@@ -198,7 +198,7 @@ def plot_overview_latency(
         ax_ccdf.axvline(deadline_us, color="#EF4444", linestyle=":", linewidth=1.6,
                         label=f"{deadline_us:.0f} us SLA", zorder=4)
         ax_ccdf.legend(frameon=True, facecolor=CARD_BG, edgecolor=BORDER, fontsize=8,
-                       loc="upper right")
+                       loc="lower left")
     else:
         ax_ccdf.text(0.5, 0.5, "No jitter samples", ha="center", va="center",
                      transform=ax_ccdf.transAxes)
